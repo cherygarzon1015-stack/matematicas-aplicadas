@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Chat con Cifrado César</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+        }
+
+        #chat {
+            border: 1px solid #ccc;
+            background: url("fondo4.png");
+            background-size: cover;
+            height: 300px;
+            overflow-y: auto;
+            padding: 10px;
+        }
+
+        #message {
+            width: 70%;
+            padding: 5px;
+        }
+
+        #key {
+            width: 50px;
+        }
+
+        button {
+            padding: 5px 10px;
+            margin-left: 5px;
+        }
+
+        .msg {
+            margin-bottom: 8px;
+        }
+
+        .encrypted {
+            color: red;
+            font-weight: bold;
+        }
+
+        .self {
+            color: green;
+        }
+
+        .decrypted {
+            color: blue;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+    <h2>💬 Chat con Cifrado César</h2>
+
+    <div id="chat"></div>
+
+    <div style="margin-top:10px;">
+        <input id="message" placeholder="Escribe un mensaje...">
+        <input id="key" type="number" value="3" min="1" max="25"> 🔑
+        <button id="send">Enviar</button>
+        <button id="sendEncrypted">Enviar Encriptado</button>
+    </div>
+
+    <script>
+        const chat = document.getElementById('chat');
+        const input = document.getElementById('message');
+        const keyInput = document.getElementById('key');
+        const sendBtn = document.getElementById('send');
+        const sendEncBtn = document.getElementById('sendEncrypted');
+
+        let clientId = null;
+        const ws = new WebSocket(`ws://${location.host}`);
+
+        // --- Funciones de cifrado César ---
+        function encryptCesar(text, shift) {
+            return text.replace(/[a-z]/gi, c => {
+                const base = c === c.toUpperCase() ? 65 : 97;
+                return String.fromCharCode((c.charCodeAt(0) - base + shift) % 26 + base);
+            });
+        }
+
+        function decryptCesar(text, shift) {
+            return encryptCesar(text, 26 - shift);
+        }
+
+        // --- Mostrar mensajes ---
+        function addMessage(msg, cls = "") {
+            const div = document.createElement("div");
+            div.className = "msg " + cls;
+            div.textContent = msg;
+            chat.appendChild(div);
+            chat.scrollTop = chat.scrollHeight;
+        }
+
+        // --- Eventos WebSocket ---
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+
+            switch (data.type) {
+                case 'connection':
+                    clientId = data.clientId;
+                    addMessage(`✅ Conectado con ID: ${clientId}`, "self");
+                    break;
+
+                case 'clients':
+                    addMessage(`👥 Clientes conectados: ${data.clients.join(", ")}`);
+                    break;
+
+                case 'message':
+                    addMessage(`📩 ${data.from}: ${data.content}`);
+                    break;
+
+                case 'encrypted_message':
+                    const div = document.createElement("div");
+                    div.className = "msg encrypted";
+                    div.innerHTML = `
+                        🔒 ${data.from}: <span class="cipher">${data.content}</span>
+                        <button class="decrypt-btn">Desencriptar</button>
+                    `;
+
+                    // evento del botón
+                    const btn = div.querySelector(".decrypt-btn");
+                    btn.addEventListener("click", () => {
+                        const key = prompt("Introduce la clave para desencriptar:");
+                        if (key) {
+                            const span = div.querySelector(".cipher");
+                            const decrypted = decryptCesar(span.textContent, parseInt(key));
+                            span.textContent = decrypted;
+                            span.classList.remove("cipher");
+                            span.classList.add("decrypted");
+                            btn.remove();
+                        }
+                    });
+
+                    chat.appendChild(div);
+                    chat.scrollTop = chat.scrollHeight;
+                    break;
+
+                case 'client_disconnected':
+                    addMessage(`❌ Cliente desconectado: ${data.clientId}`);
+                    break;
+            }
+        };
+
+        ws.onclose = () => addMessage("⚠️ Desconectado del servidor.");
+        ws.onerror = (err) => console.error("Error WS:", err);
+
+        // --- Enviar mensajes ---
+        function sendMessage(encrypted = false) {
+            const text = input.value.trim();
+            const key = parseInt(keyInput.value);
+
+            if (!text) return;
+
+            if (encrypted) {
+                const encryptedText = encryptCesar(text, key);
+                ws.send(JSON.stringify({
+                    type: "encrypted_message",
+                    from: clientId,
+                    content: encryptedText,
+                    key: key
+                }));
+                addMessage(`(Tú, encriptado): ${encryptedText}`, "self");
+            } else {
+                ws.send(JSON.stringify({
+                    type: "message",
+                    from: clientId,
+                    content: text
+                }));
+                addMessage(`(Tú): ${text}`, "self");
+            }
+            input.value = "";
+        }
+
+        sendBtn.onclick = () => sendMessage(false);
+        sendEncBtn.onclick = () => sendMessage(true);
+
+        input.addEventListener("keypress", (e) => {
+            if (e.key === "Enter") sendMessage(false);
+        });
+    </script>
+</body>
+
+</html>
